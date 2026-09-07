@@ -3,3 +3,12 @@ __pycache__/
 .DS_Store
 config.json
 *.log
+
+# app build artifacts (regenerate with app/build_dmg.sh)
+.build-venv/
+app/build/
+app/dist/
+app/dmg_staging/
+app/*.dmg
+app/Resources/icon_source.png
+app/icon.iconset/

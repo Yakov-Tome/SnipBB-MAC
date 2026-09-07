@@ -1,23 +1,54 @@
-# Mac Online Snipping (snipbb)
+# SnipBB
 
-Auto-upload macOS screenshots to [imgbb.com](https://imgbb.com) and copy the
-direct link to your clipboard — with **zero user interaction** after install.
-
-Take a snip with `⌘⇧4`, release the mouse, and the direct URL is already on
-your clipboard, ready to paste anywhere.
+A real macOS menu-bar app. No Terminal, no commands — download, drag to
+Applications, paste your imgbb API key once, done. Every screenshot you take
+(`⌘⇧4`) is auto-uploaded to [imgbb.com](https://imgbb.com) and its direct link
+is already on your clipboard by the time you release the mouse.
 
 ---
 
 ## עברית
 
-תוכנה למק שמעלה את כל צילומי המסך שלך אוטומטית ל־imgbb ומעתיקה את הקישור
-הישיר ללוח־ההעתקה. **בלי לחיצה אחת נוספת אחרי ההתקנה.**
-
-הפעולה שלך: `⌘⇧4` → סמן איזור → שחרר.
-מה שקורה מאחורי הקלעים: הצילום נשמר → מועלה ל־imgbb → הקישור בלוח → התראה.
-מה שנשאר לך: להדביק את הקישור איפה שאתה רוצה.
+אפליקציית מק אמיתית שיושבת בשורת התפריטים. בלי טרמינל, בלי פקודות —
+מורידים, גוררים ל-Applications, מדביקים מפתח API פעם אחת, וזהו.
+כל צילום מסך (`⌘⇧4`) מועלה אוטומטית ל-imgbb והקישור הישיר כבר בלוח ההעתקה
+עד שמרימים את העכבר.
 
 ---
+
+## Install
+
+1. Open `SnipBB.dmg`
+2. Drag **SnipBB** into **Applications**
+3. Open SnipBB from Applications / Launchpad
+4. First launch asks for a free imgbb API key (one click opens the sign-up
+   page) — paste it in and you're done
+
+SnipBB shows up as a small camera icon (📸) in the menu bar. That's the whole
+UI — click it for settings, pause, logs, etc. There is no Dock icon and no
+menu bar at the top of the screen (it's a background app by design).
+
+> macOS may warn that SnipBB is from an unidentified developer the first
+> time you open it (it isn't notarized with a paid Apple Developer account).
+> Right-click the app → **Open** → **Open** once to bypass this; every launch
+> after that is normal.
+
+## Menu
+
+| Item | What it does |
+|---|---|
+| השהה / המשך העלאות | Pause/resume watching for new screenshots |
+| מפתח API… | Paste/replace your imgbb API key |
+| קבל מפתח API בחינם | Opens the imgbb sign-up page in your browser |
+| מחק צילום מקומי לאחר העלאה | Delete the local PNG once it's uploaded |
+| הצג התראות | Toggle the macOS notification banner |
+| סוג קישור | Direct image link vs. the imgbb viewer page |
+| תוקף הקישור | Never / 1 day / 1 week / 1 month auto-expiry on imgbb |
+| פתח תיקיית צילומי מסך | Opens the watched folder in Finder |
+| העתק שוב את הקישור האחרון | Re-copies the last uploaded link |
+| יומן פעילות | Opens the log file in Console |
+| פתיחה אוטומטית בהתחברות למק | Launch SnipBB automatically at login |
+| צא מ-SnipBB | Quits the app |
 
 ## Features
 
@@ -25,166 +56,73 @@ your clipboard, ready to paste anywhere.
 - ⬆ Uploads to imgbb.com via their public API
 - 📋 Auto-copies the direct image URL to the clipboard
 - 🔔 Native macOS notification when done
-- 🔁 Runs as a LaunchAgent — auto-starts on login, restarts on crash
-- 🌍 Recognises screenshots in 10+ languages (English, Hebrew, Spanish, French, German, Dutch, Italian, Japanese, Chinese, Korean)
-- 🔒 **Zero Privacy prompts required** — the installer redirects screenshots to `~/Pictures/Screenshots`, a folder not guarded by macOS TCC
-- 🐍 Pure Python 3 standard library — no `pip install`, no dependencies
-- ⚙️ Editable config: change API key, expiration, URL type, or auto-delete after upload
-
-## Requirements
-
-- macOS (tested on 12+; should work back to 10.15)
-- Python 3 (ships with the Xcode Command Line Tools, or install via Homebrew)
-- A free imgbb API key — grab one at <https://api.imgbb.com/>
-
-## Install
-
-```bash
-git clone https://github.com/Yakov-Tome/Mac-Online-Snipping.git
-cd Mac-Online-Snipping
-./install.sh YOUR_IMGBB_API_KEY
-```
-
-Alternatives if you don't want to pass the key on the command line:
-
-```bash
-SNIPBB_API_KEY=YOUR_IMGBB_API_KEY ./install.sh   # via env var
-./install.sh                                     # interactive prompt
-```
-
-The installer will:
-
-1. Copy `snipbb.py` to `~/.local/share/snipbb/`
-2. Install a `snipbb` CLI wrapper to `~/.local/bin/`
-3. Save your API key to `~/.config/snipbb/config.json`
-4. Redirect macOS screenshots to `~/Pictures/Screenshots` (so the background
-   daemon can read them without any Privacy grant — see [Why this folder?](#why-picturesscreenshots))
-5. Register a LaunchAgent at `~/Library/LaunchAgents/com.snipbb.daemon.plist`
-   that auto-starts at login
-
-That's it. Press `⌘⇧4`, take a snip, and paste the URL.
-
-## Usage
-
-Just take screenshots normally:
-
-| Shortcut | What it does |
-|----------|--------------|
-| `⌘⇧4`  | Drag to select an area — link on clipboard when you release |
-| `⌘⇧3`  | Capture the whole screen — same auto-upload |
-| `⌘⇧5`  | Screenshot toolbar — same auto-upload after you save |
-
-## CLI
-
-Add `~/.local/bin` to your PATH (or use the full path) to get the `snipbb`
-command:
-
-```bash
-snipbb status                    # is the daemon running?
-snipbb show-config               # print current config
-snipbb set-key <NEW_API_KEY>     # change the imgbb API key
-snipbb set <key> <value>         # change any config field (see below)
-snipbb edit                      # open config.json in TextEdit
-snipbb open-folder               # open the screenshot folder in Finder
-snipbb logs                      # tail the daemon log
-snipbb restart                   # reload the LaunchAgent
-snipbb test-upload [PATH]        # force-upload a specific file (or the newest PNG)
-```
-
-## Configuration
-
-`~/.config/snipbb/config.json`:
-
-```json
-{
-  "api_key": "",
-  "screenshot_dir": "/Users/you/Pictures/Screenshots",
-  "delete_after_upload": false,
-  "notifications": true,
-  "url_field": "url",
-  "expiration_seconds": 0,
-  "poll_interval": 0.5
-}
-```
-
-| Field | Meaning |
-|-------|---------|
-| `api_key` | Your imgbb API key |
-| `screenshot_dir` | Folder to watch. `null` = auto-detect from macOS setting |
-| `delete_after_upload` | `true` deletes the local PNG once uploaded |
-| `notifications` | `false` silences the macOS toasts |
-| `url_field` | `"url"` for the raw image, `"display_url"` for the imgbb viewer page image |
-| `expiration_seconds` | `0` = never expires. Otherwise 60–15,552,000 (auto-delete on imgbb) |
-| `poll_interval` | Seconds between folder scans |
-
-Examples:
-
-```bash
-snipbb set delete_after_upload true       # keep your Screenshots folder empty
-snipbb set expiration_seconds 604800      # auto-delete from imgbb after 1 week
-snipbb set notifications false            # silent mode
-```
-
-## Why `~/Pictures/Screenshots`?
-
-On macOS Ventura+, background processes need an explicit user grant in
-**System Settings → Privacy & Security → Files and Folders** to read
-`~/Desktop`, `~/Documents`, and `~/Downloads`. That's a manual click that
-can't be automated.
-
-`~/Pictures/Screenshots` is **not** in the TCC-protected list, so the
-LaunchAgent can watch it freely — no prompts, no clicks, no `snipbb restart`
-after granting permission.
-
-If you'd rather keep screenshots on the Desktop, run:
-
-```bash
-defaults write com.apple.screencapture location ~/Desktop
-killall SystemUIServer
-```
-
-…then grant Full Disk Access (or Files and Folders → Desktop) to your
-Python 3 binary in System Settings, and finally `snipbb restart`.
+- 🖥 Real menu-bar app — pause, settings, and logs are a click away, no
+  Terminal ever required
+- 🔁 Auto-starts at login (toggle in the menu)
+- 🌍 Recognises screenshots in 10+ languages
+- 🔒 **Zero Privacy prompts** — redirects screenshots to
+  `~/Pictures/Screenshots`, a folder macOS doesn't guard behind TCC
 
 ## Uninstall
 
-```bash
-./uninstall.sh          # keeps ~/.config/snipbb (your API key + logs)
-./uninstall.sh --purge  # deletes the config too
-```
+Quit SnipBB from its menu, then drag `/Applications/SnipBB.app` to the Trash.
+To also remove it from your login items: SnipBB's menu → uncheck
+"פתיחה אוטומטית בהתחברות למק" before deleting it.
 
-The screenshot save location stays at `~/Pictures/Screenshots` (uninstall
-doesn't touch macOS settings). Restore it manually if you want:
-
-```bash
-defaults write com.apple.screencapture location ~/Desktop
-killall SystemUIServer screencaptureui
-```
+Your config/log stay at `~/.config/snipbb/` if you want to remove those too.
 
 ## Troubleshooting
 
-- **Nothing happens after a screenshot.** Check `snipbb logs`. Common causes:
-  - Screenshot saved somewhere other than the watched folder — verify with
-    `defaults read com.apple.screencapture location`. If needed:
-    `defaults write com.apple.screencapture location ~/Pictures/Screenshots && killall screencaptureui SystemUIServer`.
-  - No API key configured — `snipbb set-key <KEY>`.
-  - Network offline — the log will show the HTTP error.
-- **Daemon not running.** `snipbb status`. If dead, `snipbb restart`.
-- **Notifications don't appear.** macOS may need permission for Script Editor
-  notifications. The clipboard still works even if notifications are silent.
-- **API key rotated / different key.** `snipbb set-key <NEW_KEY>` then
-  `snipbb restart`.
+- **Nothing happens after a screenshot.** Click the SnipBB menu → יומן פעילות
+  to see the log. Common causes: no API key configured (מפתח API…), or the
+  screenshot saved somewhere other than the watched folder — check with
+  `defaults read com.apple.screencapture location` (should be
+  `~/Pictures/Screenshots`).
+- **Icon shows ❗️** No API key configured yet — click the menu → מפתח API…
+- **Icon shows ⚠️** The last upload failed (check יומן פעילות for the error,
+  usually a network issue or an invalid key).
+- **Notifications don't appear.** The clipboard still updates even if macOS
+  notification permission isn't granted.
 
 ## How it works (short version)
 
 1. macOS writes new screenshots to `~/Pictures/Screenshots` as `.png` files.
-2. The `snipbb` LaunchAgent polls that folder every 0.5s (negligible CPU).
-3. When a new `.png` appears, the daemon:
-   - Waits for the file size to stabilise (writes are fast, but let's be safe)
-   - Confirms it's actually a screenshot (via `xattr com.apple.metadata:kMDItemIsScreenCapture` or a multi-locale filename pattern)
-   - Base64-encodes and POSTs to `https://api.imgbb.com/1/upload`
-   - Copies `data.url` from the response to the clipboard via `pbcopy`
-   - Fires a `display notification` via `osascript`
+2. SnipBB polls that folder every 0.5s in the background (negligible CPU).
+3. When a new `.png` appears, it:
+   - Waits for the file size to stabilise
+   - Confirms it's actually a screenshot (via the `kMDItemIsScreenCapture`
+     xattr or a multi-locale filename pattern)
+   - Base64-encodes and POSTs it to `https://api.imgbb.com/1/upload`
+   - Copies `data.url` from the response to the clipboard
+   - Fires a native notification
+
+---
+
+## For developers: building the .app/.dmg yourself
+
+The shipped `SnipBB.dmg` is built from `app/main.py` (a
+[rumps](https://github.com/jaredks/rumps) menu-bar app) and `app/core.py`
+(the upload/watcher logic, plain stdlib) via
+[py2app](https://py2app.readthedocs.io/).
+
+```bash
+cd app
+python3 -m venv ../.build-venv && source ../.build-venv/bin/activate
+pip install rumps py2app pyobjc-framework-Cocoa pyobjc-framework-ServiceManagement Pillow python-bidi
+python3 make_icon.py            # regenerates Resources/icon.icns
+python3 make_dmg_background.py  # regenerates Resources/dmg_background.png
+./build_dmg.sh                  # builds SnipBB.app then wraps it into dist/SnipBB.dmg
+```
+
+Config lives at `~/.config/snipbb/config.json` (shared format with the
+legacy CLI below), so upgrading in place keeps your API key and settings.
+
+### Legacy CLI install (advanced / headless use)
+
+An older, Terminal-based install (`install.sh` / `snipbb.py`) is still in
+this repo for anyone who prefers a LaunchAgent + CLI over a menu-bar app —
+see the script headers for usage. It is superseded by the app above and not
+the recommended path anymore.
 
 ## License
 
