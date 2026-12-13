@@ -16,8 +16,8 @@ OPTIONS = {
         "CFBundleName": "SnipBB",
         "CFBundleDisplayName": "SnipBB",
         "CFBundleIdentifier": "co.il.torgroup.snipbb",
-        "CFBundleShortVersionString": "2.0.0",
-        "CFBundleVersion": "2.0.0",
+        "CFBundleShortVersionString": "2.1.0",
+        "CFBundleVersion": "2.1.0",
         "LSUIElement": True,  # menu-bar only app, no Dock icon, no app menu
         "NSHumanReadableCopyright": "MIT License",
         "NSAppleEventsUsageDescription": (

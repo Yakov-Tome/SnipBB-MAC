@@ -1,5 +1,5 @@
 """
-SnipBB core — config, imgbb upload, and the screenshot watcher.
+SnipBB core — config, image-host uploads (imgbb + fallbacks), and the screenshot watcher.
 
 Pure standard library. Shared by the menu-bar app (main.py). Config lives at
 ~/.config/snipbb/config.json so it's compatible with the older CLI version.
@@ -12,6 +12,7 @@ import re
 import subprocess
 import threading
 import time
+import uuid
 from pathlib import Path
 from urllib import parse, request, error
 
@@ -24,6 +25,16 @@ STATE_FILE = CONFIG_DIR / "last_url.txt"
 IMGBB_ENDPOINT = "https://api.imgbb.com/1/upload"
 IMGBB_KEY_PAGE = "https://api.imgbb.com/"
 
+# freeimage.host runs Chevereto; this is the public API key it publishes for
+# anonymous uploads (https://freeimage.host/page/api).
+FREEIMAGE_ENDPOINT = "https://freeimage.host/api/1/upload"
+FREEIMAGE_PUBLIC_KEY = "6d207e02198a847aa98d0a2a901485a5"
+
+IMGUR_ENDPOINT = "https://api.imgur.com/3/image"
+IMGUR_REGISTER_PAGE = "https://api.imgur.com/oauth2/addclient"
+
+CATBOX_ENDPOINT = "https://catbox.moe/user/api.php"
+
 DEFAULT_CONFIG = {
     "api_key": "",
     "screenshot_dir": None,          # null = auto-detect from macOS setting
@@ -34,6 +45,9 @@ DEFAULT_CONFIG = {
     "poll_interval": 0.5,
     "paused": False,
     "start_at_login": True,
+    "provider": "imgbb",             # key of PROVIDERS
+    "fallback": True,                # try other providers if the main one fails
+    "imgur_client_id": "",
 }
 
 
@@ -216,45 +230,180 @@ def wait_until_stable(path, timeout=15.0, interval=0.15):
     return False
 
 
-def upload_to_imgbb(image_path, api_key, expiration_seconds=0, timeout=120):
-    with open(image_path, "rb") as f:
-        b64 = base64.b64encode(f.read()).decode("ascii")
+USER_AGENT = "snipbb/2.1 (macOS)"
 
-    form = {
-        "key": api_key,
-        "image": b64,
-        "name": Path(image_path).stem,
-    }
-    if expiration_seconds and 60 <= int(expiration_seconds) <= 15552000:
-        form["expiration"] = str(int(expiration_seconds))
 
-    data = parse.urlencode(form).encode("utf-8")
-    req = request.Request(
-        IMGBB_ENDPOINT,
-        data=data,
-        method="POST",
-        headers={"Content-Type": "application/x-www-form-urlencoded",
-                  "User-Agent": "snipbb/2.0 (macOS)"},
-    )
+def _http_post(url, data, content_type, extra_headers=None, timeout=120):
+    headers = {"Content-Type": content_type, "User-Agent": USER_AGENT}
+    headers.update(extra_headers or {})
+    req = request.Request(url, data=data, method="POST", headers=headers)
     try:
         with request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read().decode("utf-8", errors="replace")
+            return resp.read().decode("utf-8", errors="replace")
     except error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace") if e.fp else str(e)
         raise RuntimeError(f"HTTP {e.code}: {body[:300]}")
     except error.URLError as e:
         raise RuntimeError(f"Network error: {e.reason}")
 
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        raise RuntimeError(f"Non-JSON response: {body[:300]}")
 
+def _post_form(url, form, **kwargs):
+    data = parse.urlencode(form).encode("utf-8")
+    return _http_post(url, data, "application/x-www-form-urlencoded", **kwargs)
+
+
+def _post_multipart(url, fields, file_field, file_path, **kwargs):
+    boundary = "----snipbb" + uuid.uuid4().hex
+    parts = []
+    for k, v in fields.items():
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; "
+            f"name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8"))
+    filename = Path(file_path).name.encode("ascii", "ignore").decode() or "screenshot.png"
+    with open(file_path, "rb") as f:
+        file_bytes = f.read()
+    parts.append(
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; "
+        f"filename=\"{filename}\"\r\nContent-Type: image/png\r\n\r\n".encode("utf-8")
+        + file_bytes + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return _http_post(url, b"".join(parts),
+                      f"multipart/form-data; boundary={boundary}", **kwargs)
+
+
+def _parse_json(body, provider):
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"{provider}: non-JSON response: {body[:300]}")
+
+
+def _read_b64(image_path):
+    with open(image_path, "rb") as f:
+        return base64.b64encode(f.read()).decode("ascii")
+
+
+def upload_to_imgbb(image_path, api_key, expiration_seconds=0, timeout=120):
+    form = {
+        "key": api_key,
+        "image": _read_b64(image_path),
+        "name": Path(image_path).stem,
+    }
+    if expiration_seconds and 60 <= int(expiration_seconds) <= 15552000:
+        form["expiration"] = str(int(expiration_seconds))
+
+    payload = _parse_json(_post_form(IMGBB_ENDPOINT, form, timeout=timeout), "imgbb")
     if not payload.get("success"):
         msg = payload.get("error", {}).get("message") or str(payload)[:300]
         raise RuntimeError(f"imgbb error: {msg}")
 
     return payload["data"]
+
+
+# Each provider: upload(path, cfg) -> URL string. `is_configured(cfg)` tells
+# whether the provider can be used at all (e.g. has its key). Providers with
+# no key requirement are always available, so they make good fallbacks.
+
+def _upload_imgbb(path, cfg):
+    data = upload_to_imgbb(
+        path, (cfg.get("api_key") or "").strip(),
+        expiration_seconds=int(cfg.get("expiration_seconds") or 0),
+    )
+    url_field = cfg.get("url_field") or "url"
+    return data.get(url_field) or data.get("url")
+
+
+def _upload_freeimage(path, cfg):
+    form = {
+        "key": FREEIMAGE_PUBLIC_KEY,
+        "action": "upload",
+        "format": "json",
+        "source": _read_b64(path),
+    }
+    payload = _parse_json(_post_form(FREEIMAGE_ENDPOINT, form), "freeimage.host")
+    if payload.get("status_code") != 200 or "image" not in payload:
+        msg = (payload.get("error") or {}).get("message") or str(payload)[:300]
+        raise RuntimeError(f"freeimage.host error: {msg}")
+    image = payload["image"]
+    if cfg.get("url_field") == "display_url":
+        return image.get("url_viewer") or image.get("url")
+    return image.get("url")
+
+
+def _upload_imgur(path, cfg):
+    client_id = (cfg.get("imgur_client_id") or "").strip()
+    body = _post_form(
+        IMGUR_ENDPOINT,
+        {"image": _read_b64(path), "type": "base64", "name": Path(path).name},
+        extra_headers={"Authorization": f"Client-ID {client_id}"},
+    )
+    payload = _parse_json(body, "Imgur")
+    if not payload.get("success"):
+        raise RuntimeError(f"Imgur error: {str(payload.get('data'))[:300]}")
+    link = payload["data"].get("link")
+    if cfg.get("url_field") == "display_url" and payload["data"].get("id"):
+        return f"https://imgur.com/{payload['data']['id']}"
+    return link
+
+
+def _upload_catbox(path, cfg):
+    body = _post_multipart(CATBOX_ENDPOINT, {"reqtype": "fileupload"},
+                           "fileToUpload", path, timeout=60).strip()
+    if not body.startswith("https://"):
+        raise RuntimeError(f"catbox.moe error: {body[:300]}")
+    return body
+
+
+PROVIDERS = {
+    "imgbb": {
+        "label": "imgbb.com",
+        "upload": _upload_imgbb,
+        "is_configured": lambda cfg: bool((cfg.get("api_key") or "").strip()),
+    },
+    "freeimage": {
+        "label": "freeimage.host (ללא מפתח)",
+        "upload": _upload_freeimage,
+        "is_configured": lambda cfg: True,
+    },
+    "imgur": {
+        "label": "Imgur",
+        "upload": _upload_imgur,
+        "is_configured": lambda cfg: bool((cfg.get("imgur_client_id") or "").strip()),
+    },
+    "catbox": {
+        "label": "catbox.moe (ללא מפתח)",
+        "upload": _upload_catbox,
+        "is_configured": lambda cfg: True,
+    },
+}
+
+
+def provider_order(cfg):
+    """Selected provider first, then (if fallback is on) every other
+    configured provider in PROVIDERS order."""
+    primary = cfg.get("provider") or "imgbb"
+    if primary not in PROVIDERS:
+        primary = "imgbb"
+    order = [primary]
+    if cfg.get("fallback", True):
+        order += [p for p in PROVIDERS if p != primary]
+    return [p for p in order if PROVIDERS[p]["is_configured"](cfg)]
+
+
+def upload_with_fallback(path, cfg):
+    """Try each provider in turn. Returns (url, provider_id); raises
+    RuntimeError with every provider's error if all of them fail."""
+    errors = []
+    for pid in provider_order(cfg):
+        try:
+            url = PROVIDERS[pid]["upload"](path, cfg)
+            if not url:
+                raise RuntimeError("no url in response")
+            return url, pid
+        except Exception as e:
+            log(f"Upload via {pid} failed: {e}")
+            errors.append(f"{pid}: {e}")
+    raise RuntimeError(" | ".join(errors) or "no upload provider configured")
 
 
 # ---------- pipeline -------------------------------------------------------
@@ -300,8 +449,7 @@ def _handle_new_file_inner(path):
         return
 
     cfg = load_config()
-    api_key = (cfg.get("api_key") or "").strip()
-    if not api_key:
+    if not provider_order(cfg):
         log("No API key configured; skipping upload.")
         if cfg.get("notifications"):
             notify("SnipBB", "לא הוגדר מפתח API", "לחצו על סמל SnipBB ← מפתח API")
@@ -314,22 +462,12 @@ def _handle_new_file_inner(path):
         notify("SnipBB", "מעלה צילום מסך…", os.path.basename(path))
 
     try:
-        data = upload_to_imgbb(
-            path, api_key,
-            expiration_seconds=int(cfg.get("expiration_seconds") or 0),
-        )
+        url, provider = upload_with_fallback(path, cfg)
     except Exception as e:
         log(f"Upload failed: {e}")
         if cfg.get("notifications"):
             notify("SnipBB", "ההעלאה נכשלה", str(e)[:120])
         _emit("error", error=str(e))
-        return
-
-    url_field = cfg.get("url_field") or "url"
-    url = data.get(url_field) or data.get("url")
-    if not url:
-        log(f"Upload succeeded but no URL in response: {data}")
-        _emit("error", error="no url in response")
         return
 
     copy_to_clipboard(url)
@@ -338,9 +476,12 @@ def _handle_new_file_inner(path):
     except Exception:
         pass
 
-    log(f"Done. URL on clipboard: {url}")
+    log(f"Done ({provider}). URL on clipboard: {url}")
     if cfg.get("notifications"):
-        notify("SnipBB", "הקישור הועתק ללוח", url)
+        title = "הקישור הועתק ללוח"
+        if provider != (cfg.get("provider") or "imgbb"):
+            title += f" (הועלה ל-{PROVIDERS[provider]['label']})"
+        notify("SnipBB", title, url)
     _emit("done", url=url)
 
     if cfg.get("delete_after_upload"):

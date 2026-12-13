@@ -38,12 +38,13 @@ menu bar at the top of the screen (it's a background app by design).
 | Item | What it does |
 |---|---|
 | השהה / המשך העלאות | Pause/resume watching for new screenshots |
+| שירות העלאה | Pick the upload host (imgbb / freeimage.host / Imgur / catbox.moe), toggle automatic fallback, set the Imgur Client ID |
 | מפתח API… | Paste/replace your imgbb API key |
 | קבל מפתח API בחינם | Opens the imgbb sign-up page in your browser |
 | מחק צילום מקומי לאחר העלאה | Delete the local PNG once it's uploaded |
 | הצג התראות | Toggle the macOS notification banner |
 | סוג קישור | Direct image link vs. the imgbb viewer page |
-| תוקף הקישור | Never / 1 day / 1 week / 1 month auto-expiry on imgbb |
+| תוקף הקישור (imgbb) | Never / 1 day / 1 week / 1 month auto-expiry on imgbb |
 | פתח תיקיית צילומי מסך | Opens the watched folder in Finder |
 | העתק שוב את הקישור האחרון | Re-copies the last uploaded link |
 | יומן פעילות | Opens the log file in Console |
@@ -53,7 +54,10 @@ menu bar at the top of the screen (it's a background app by design).
 ## Features
 
 - 🖼 Watches your macOS screenshot folder for new PNGs
-- ⬆ Uploads to imgbb.com via their public API
+- ⬆ Uploads to imgbb.com via their public API — or to freeimage.host
+  (no key needed), Imgur (free Client ID) or catbox.moe (no key needed)
+- 🔁 Automatic fallback: if the selected host fails, the next configured host
+  is tried, so you still get a link when one service is down
 - 📋 Auto-copies the direct image URL to the clipboard
 - 🔔 Native macOS notification when done
 - 🖥 Real menu-bar app — pause, settings, and logs are a click away, no

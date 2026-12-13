@@ -1,7 +1,8 @@
 """
 SnipBB — menu bar app entry point.
 
-Takes a screenshot -> uploads to imgbb.com -> copies the link to the
+Takes a screenshot -> uploads to imgbb.com (or another host, with automatic
+fallback) -> copies the link to the
 clipboard -> shows a notification. No Terminal, no commands.
 """
 
@@ -29,8 +30,10 @@ EXPIRATION_OPTIONS = [
 
 URL_FIELD_OPTIONS = [
     ("קישור ישיר לתמונה", "url"),
-    ("עמוד צפייה ב-imgbb", "display_url"),
+    ("עמוד צפייה (ולא קובץ התמונה)", "display_url"),
 ]
+
+PROVIDER_MENU = "שירות העלאה"
 
 
 def app_bundle_path():
@@ -80,6 +83,19 @@ class SnipBBApp(rumps.App):
             item.state = (cfg.get("url_field", "url") == value)
             url_submenu.append(item)
 
+        provider_submenu = []
+        for pid, info in core.PROVIDERS.items():
+            item = rumps.MenuItem(info["label"], callback=self.set_provider)
+            item.state = (cfg.get("provider", "imgbb") == pid)
+            provider_submenu.append(item)
+        provider_submenu.append(None)
+        self.fallback_item = rumps.MenuItem(
+            "אם נכשל — נסה שירותים אחרים", callback=self.toggle_fallback)
+        self.fallback_item.state = bool(cfg.get("fallback", True))
+        provider_submenu.append(self.fallback_item)
+        provider_submenu.append(rumps.MenuItem(
+            "Client ID של Imgur…", callback=self.set_imgur_client_id))
+
         exp_submenu = []
         for label, value in EXPIRATION_OPTIONS:
             item = rumps.MenuItem(label, callback=self.set_expiration)
@@ -93,12 +109,13 @@ class SnipBBApp(rumps.App):
         self.menu = [
             self.pause_item,
             None,
+            (PROVIDER_MENU, provider_submenu),
             self.key_item,
             self.get_key_item,
             self.delete_item,
             self.notif_item,
             ("סוג קישור", url_submenu),
-            ("תוקף הקישור", exp_submenu),
+            ("תוקף הקישור (imgbb)", exp_submenu),
             None,
             rumps.MenuItem("פתח תיקיית צילומי מסך", callback=self.open_folder),
             rumps.MenuItem("העתק שוב את הקישור האחרון", callback=self.copy_last_url),
@@ -200,10 +217,50 @@ class SnipBBApp(rumps.App):
 
     def set_expiration(self, sender):
         for label, value in EXPIRATION_OPTIONS:
-            item = self.menu["תוקף הקישור"][label]
+            item = self.menu["תוקף הקישור (imgbb)"][label]
             item.state = (item is sender)
             if item is sender:
                 core.update_config(expiration_seconds=value)
+
+    def set_provider(self, sender):
+        for pid, info in core.PROVIDERS.items():
+            item = self.menu[PROVIDER_MENU][info["label"]]
+            item.state = (item is sender)
+            if item is sender:
+                core.update_config(provider=pid)
+                cfg = core.load_config()
+                if pid == "imgbb" and not (cfg.get("api_key") or "").strip():
+                    self.set_api_key(None)
+                elif pid == "imgur" and not (cfg.get("imgur_client_id") or "").strip():
+                    self.set_imgur_client_id(None)
+        self._refresh_icon()
+
+    def toggle_fallback(self, sender):
+        new_state = not sender.state
+        sender.state = new_state
+        core.update_config(fallback=new_state)
+        self._refresh_icon()
+
+    def set_imgur_client_id(self, sender):
+        cfg = core.load_config()
+        window = rumps.Window(
+            title="Client ID של Imgur",
+            message=(
+                "כדי להעלות ל-Imgur צריך Client ID חינמי.\n"
+                "רשמו אפליקציה ב-api.imgur.com (בחרו \"Anonymous usage\") "
+                "והדביקו כאן את ה-Client ID."
+            ),
+            default_text=cfg.get("imgur_client_id", "") or "",
+            ok="שמור",
+            cancel="ביטול",
+            dimensions=(300, 24),
+        )
+        if not cfg.get("imgur_client_id"):
+            subprocess.run(["open", core.IMGUR_REGISTER_PAGE])
+        response = window.run()
+        if response.clicked == 1:
+            core.update_config(imgur_client_id=response.text.strip())
+            self._refresh_icon()
 
     def toggle_start_at_login(self, sender):
         new_state = not sender.state
@@ -236,9 +293,10 @@ class SnipBBApp(rumps.App):
         rumps.alert(
             title="SnipBB",
             message=(
-                "מעלה אוטומטית צילומי מסך ל-imgbb ומעתיק את הקישור ללוח.\n\n"
+                "מעלה אוטומטית צילומי מסך ל-imgbb (או לשירות אחר שבחרתם, "
+                "עם מעבר אוטומטי לשירות גיבוי אם יש תקלה) ומעתיק את הקישור ללוח.\n\n"
                 "צלמו מסך (⌘⇧4) — הקישור כבר מחכה לכם בלוח ההעתקה.\n\n"
-                "גרסה 2.0"
+                "גרסה 2.1"
             ),
             ok="סגור",
         )
@@ -268,7 +326,7 @@ class SnipBBApp(rumps.App):
             self.title = ICON_PAUSED
             return
         cfg = core.load_config()
-        if not (cfg.get("api_key") or "").strip():
+        if not core.provider_order(cfg):
             self.title = ICON_NO_KEY
             return
         self.title = ICON_IDLE
